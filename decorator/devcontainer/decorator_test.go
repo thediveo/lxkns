@@ -165,4 +165,108 @@ var _ = Describe("decorating devcontainers and codespaces", func() {
 			HaveLabel(CodespaceNameLabelName, "furious furuncle")))
 	})
 
+	When("detecting the names of devcontainers from local folder names", func() {
+
+		DescribeTable("detects the local devcontainer name",
+			func(path, expectedName string, expectedResult bool) {
+				cntr := &model.Container{
+					Labels: map[string]string{DevcontainerLocalfolderLabelName: path},
+				}
+				result := detectLocalDevContainer(cntr)
+				Expect(result).To(Equal(expectedResult))
+				if expectedResult {
+					Expect(cntr.Labels[DevContainerNameLabelName]).To(Equal(expectedName))
+				} else {
+					Expect(cntr.Labels).NotTo(HaveKey(DevContainerNameLabelName))
+				}
+			},
+
+			// POSIX absolute paths.
+			Entry("POSIX absolute path",
+				"/home/user/project", "project", true),
+			Entry("POSIX nested path",
+				"/home/user/workspaces/myproject", "myproject", true),
+			Entry("POSIX root",
+				"/", "", false),
+
+			// POSIX relative paths.
+			Entry("POSIX relative path",
+				"home/user/project", "project", true),
+			Entry("POSIX relative path with dot",
+				"./project", "project", true),
+			Entry("POSIX relative path with parent",
+				"../project", "project", true),
+			Entry("POSIX relative path with forward slashes",
+				"foo/bar/baz", "baz", true),
+
+			// Windows drive-letter paths.
+			Entry("Windows absolute path",
+				`C:\Users\user\project`, "project", true),
+			Entry("Windows absolute path with forward slashes",
+				`C:/Users/user/project`, "project", true),
+			Entry("Windows drive root",
+				`C:\`, "", false),
+			Entry("Windows drive root with forward slash",
+				`C:/`, "", false),
+
+			// Windows relative paths.
+			Entry("Windows relative path",
+				`foo\bar\project`, "project", true),
+			Entry("Windows relative path with forward slashes",
+				`foo/bar/project`, "project", true),
+			Entry("Windows relative path with mixed separators",
+				`foo\bar/project`, "project", true),
+
+			// Windows UNC paths.
+			Entry("Windows UNC path",
+				`\\server\share\project`, "project", true),
+			Entry("Windows UNC path with forward slashes",
+				`//server/share/project`, "project", true),
+			Entry("Windows UNC path with mixed separators",
+				`\\server/share\project`, "project", true),
+
+			// WSL2 paths.
+			Entry("WSL2 UNC path",
+				`\\wsl.localhost\Ubuntu\home\user\project`, "project", true),
+			Entry("WSL2 UNC path with forward slashes",
+				`//wsl.localhost/Ubuntu/home/user/project`, "project", true),
+
+			// Trailing separators.
+			Entry("POSIX trailing separator",
+				"/home/user/project/", "project", true),
+			Entry("Windows trailing separator",
+				`C:\Users\user\project\`, "project", true),
+			Entry("UNC trailing separator",
+				`\\server\share\project\`, "project", true),
+
+			// Invalid or empty paths.
+			Entry("empty path", "", "", false),
+			Entry("current directory", ".", "", false),
+			Entry("POSIX root with trailing separator", "//", "", false),
+		)
+
+		It("does not overwrite an existing devcontainer name on failure", func() {
+			cntr := &model.Container{
+				Labels: map[string]string{
+					DevcontainerLocalfolderLabelName: "",
+					DevContainerNameLabelName:        "existing",
+				},
+			}
+			Expect(detectLocalDevContainer(cntr)).To(BeFalse())
+			Expect(cntr.Labels[DevContainerNameLabelName]).
+				To(Equal("existing"))
+		})
+
+		It("preserves backslashes in POSIX paths only when they are not interpreted as Windows paths", func() {
+			cntr := &model.Container{
+				Labels: map[string]string{
+					DevcontainerLocalfolderLabelName: `/home/user/my\project`,
+				},
+			}
+			Expect(detectLocalDevContainer(cntr)).To(BeTrue())
+			Expect(cntr.Labels[DevContainerNameLabelName]).
+				To(Equal("project"))
+		})
+	})
+
 })
